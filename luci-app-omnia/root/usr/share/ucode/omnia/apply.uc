@@ -90,8 +90,8 @@ function config_apply(trace_id, req) {
 		let defer_ruleset_confirm = type(req) == "object" && req != null && req.defer_ruleset_confirm == true;
 
 		write_last_error("");
-		write_last_apply_result("apply_ok");
 		let observed = restart_runtime(trace_id);
+		write_last_apply_result(observed.health_ready == true ? "apply_ok" : "apply_unhealthy");
 		let ruleset_transaction = defer_ruleset_confirm ? {
 			pending: true,
 			deferred: true,

@@ -118,8 +118,10 @@ const hookedSource = overviewSource.replace(
 vm.runInContext('(function(){' + hookedSource + '\n})()', context);
 
 async function runTests() {
-	// Test 0: Initial latency history is empty (no fake prefilled data)
+	// Test 0: Initial latency history is empty (no fake prefilled data) and valid targets
 	assert.deepEqual(JSON.parse(JSON.stringify(context.overviewTest.latencyHistory)), { Baidu: [], Cloudflare: [], GitHub: [], YouTube: [] }, 'Latency history should start empty');
+	assert.ok(overviewSource.includes("url: 'https://www.youtube.com/favicon.ico'"), 'YouTube latency target URL must be root favicon');
+	assert.ok(!overviewSource.includes('https://www.youtube.com/s/desktop/favicon.ico'), 'YouTube latency target must not use broken 404 path');
 
 	// Test 0b: SVG Sparkline, Sparkbars, Masking & formatting utilities
 	const svg = context.overviewTest.renderSparklineSvg([0, 10, 50, 30, 80], '#2563eb', '#3b82f6');

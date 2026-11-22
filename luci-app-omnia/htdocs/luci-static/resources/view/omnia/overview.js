@@ -1401,7 +1401,7 @@ function runLatencyTests() {
 		{ key: 'Baidu', url: 'https://www.baidu.com/favicon.ico' },
 		{ key: 'Cloudflare', url: 'https://www.cloudflare.com/favicon.ico' },
 		{ key: 'GitHub', url: 'https://github.githubassets.com/favicons/favicon.png' },
-		{ key: 'YouTube', url: 'https://www.youtube.com/s/desktop/favicon.ico' }
+		{ key: 'YouTube', url: 'https://www.youtube.com/favicon.ico' }
 	];
 
 	let promises = targets.map(function(t) {

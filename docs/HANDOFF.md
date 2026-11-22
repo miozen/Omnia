@@ -2,20 +2,29 @@
 
 ## Last Updated
 
-2026-11-21T15:40+08:00
+2026-11-22T12:05+08:00
 
 ## Repository State
 
 - **Current Branch:** `dev`
-- **HEAD:** f131534 feat(convert,ui,docs): resolve reliability audit findings, expand protocol parameters, and harden supply chain
+- **HEAD:** (Pending commit)
 - **Working Tree:** CLEAN
 - **Remote Sync:** Branch `dev` tracked against origin/dev
 
 ## Development State
 
-- **Current Phase:** Post-v0.1.0 Stabilization — Architecture Audit & Reliability Slices Complete
-- **Current Task:** All Slices (Slice 1, Slice 2, Direction B, Slice 3) Complete & Pushed to dev
+- **Current Phase:** Post-v0.1.0 Stabilization — Field Fixes & Health Semantics Hardening
+- **Current Task:** YouTube Latency Test Endpoint Fix & P1 Health Semantics Hardening
 - **Last Completed:**
+  1. Overview YouTube Latency Test Endpoint Fix (`overview.js`):
+     - Corrected target URL from non-existent 404 path `https://www.youtube.com/s/desktop/favicon.ico` to official root favicon `https://www.youtube.com/favicon.ico`.
+     - Resolves issue where YouTube latency testing permanently displayed `超时/阻断` even when proxy nodes and routing functioned normally.
+  2. P1 — `config_apply` Health Semantics Hardening (`apply.uc`):
+     - Moved `write_last_apply_result` to after `restart_runtime(trace_id)`.
+     - Conditioned result writing on `observed.health_ready == true ? "apply_ok" : "apply_unhealthy"`.
+     - Prevents unhealthy / TUN-failed runtime states from incorrectly registering as `apply_ok` in `/var/run/omnia/last-apply-result` and dashboard state.
+  3. Test Coverage Updated (`tests/overview-ui.cjs`):
+     - Added test assertions ensuring the YouTube latency endpoint points to the valid root favicon and prevents regression to the 404 subpath.
   1. Slice 1: Core Interaction Defects & DOM Synchronization
      - Custom Region DOM & State Linkage (`subscriptions.js`): Fixed issue where added custom regions (e.g. `KR`) were missing from Region Keywords and Rate Filter matched regions.
      - Selector Apply Healthcheck Consistency (`selectors.js`): Added `applyData.health_ready === false` check in `saveAndApplySelectors`.

@@ -174,6 +174,10 @@ Maintain system stability on `dev` branch, eliminate known technical debt (code 
     - Deduplicated `formatDiagnosticError`: Extracted shared diagnostic alert helper into `resources/omnia/ui.js` (`omniaUi.formatDiagnosticError`), and updated `overview.js` and `profile.js` to delegate to it.
     - Dead Code Removal: Purged unused RPC declaration `callNodeDelayTest` in `overview.js`.
     - Updated mock definitions in `tests/overview-ui.cjs` and `tests/profile-ui.cjs`. All tests pass 100%.
+- [x] Overview YouTube Latency Test Endpoint Fix & P1 Health Semantics Hardening (2026-11-22):
+  - Fixed Overview YouTube latency test URL (`overview.js`): Changed broken 404 path `https://www.youtube.com/s/desktop/favicon.ico` to standard root favicon `https://www.youtube.com/favicon.ico`, eliminating false `超时/阻断` errors during latency testing.
+  - Eliminated `config_apply` false-positive status (P1) (`apply.uc`): Moved `write_last_apply_result` to after `restart_runtime` and conditioned on `observed.health_ready == true ? "apply_ok" : "apply_unhealthy"`, preventing degraded TUN states from being recorded as `apply_ok`.
+  - Added unit test assertions in `tests/overview-ui.cjs` guarding against invalid YouTube latency test paths. All 6 Node.js UI suites and 15 Docker convert test suites pass 100%.
 
 ## In Progress
 

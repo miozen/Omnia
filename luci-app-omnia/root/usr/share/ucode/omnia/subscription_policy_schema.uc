@@ -543,9 +543,29 @@ function normalize_source_dns(raw_dns) {
 		return null;
 
 	let enabled = raw_dns.enabled == true;
+	let raw_mode = type(raw_dns.mode) == "string" ? lc(raw_dns.mode) : "";
+	let mode = "dedicated";
+	if (raw_mode == "profile" || raw_mode == "existing")
+		mode = "profile";
+	else if (raw_mode == "" || raw_mode == "dedicated" || raw_mode == "custom")
+		mode = "dedicated";
+	else
+		die("Invalid subscription source DNS mode: " + raw_mode);
+
+	let tag = type(raw_dns.tag) == "string" ? raw_dns.tag : "";
+
+	if (mode == "profile") {
+		if (enabled && tag == "")
+			die("Subscription source profile DNS tag must be non-empty");
+		return {
+			enabled: enabled,
+			mode: "profile",
+			tag: tag != "" ? tag : null
+		};
+	}
+
 	let dns_type = type(raw_dns.type) == "string" && raw_dns.type != "" ? lc(raw_dns.type) : "https";
 	let server = type(raw_dns.server) == "string" ? raw_dns.server : "";
-	let tag = type(raw_dns.tag) == "string" ? raw_dns.tag : "";
 	let server_port = int(raw_dns.server_port || raw_dns.port || 0);
 	let path = type(raw_dns.path) == "string" ? raw_dns.path : "";
 	let detour = type(raw_dns.detour) == "string" ? raw_dns.detour : "";
@@ -563,6 +583,7 @@ function normalize_source_dns(raw_dns) {
 
 	return {
 		enabled: enabled,
+		mode: "dedicated",
 		tag: tag != "" ? tag : null,
 		type: dns_type,
 		server: server,

@@ -58,7 +58,7 @@ const context = vm.createContext({
 });
 vm.runInContext("String.prototype.format = function() { let args = arguments, i = 0; return this.replace(/%[sd]/g, () => args[i++]); };", context);
 const source = fs.readFileSync('luci-app-omnia/htdocs/luci-static/resources/view/omnia/subscriptions.js', 'utf8');
-vm.runInContext('(function(){' + source.replace('return view.extend({', 'globalThis.refreshTest = { refreshResultText, refreshFinishedText, formatTrafficBytes, formatTrafficExpire, formatTrafficBadge, saveSourceEditor, removeSource, addRegion, deleteRegion, restoreDefaultRegions, policyDetails, updatePolicyDetails, waitRefresh, getCountryMetadata, isoToFlagEmoji, normalizePolicy, regionKeys, setStatus: (msg, ok) => { currentStatus = { msg, ok }; } }; return view.extend({') + '\n})()', context);
+vm.runInContext('(function(){' + source.replace('return view.extend({', 'globalThis.refreshTest = { refreshResultText, refreshFinishedText, formatTrafficBytes, formatTrafficExpire, formatTrafficBadge, saveSourceEditor, removeSource, addRegion, deleteRegion, restoreDefaultRegions, policyDetails, updatePolicyDetails, waitRefresh, getCountryMetadata, isoToFlagEmoji, normalizePolicy, regionKeys, extractProfileDnsServers, formatSourceDnsBadge, collectEditorDns, setStatus: (msg, ok) => { currentStatus = { msg, ok }; } }; return view.extend({') + '\n})()', context);
 context.window.omniaSubscriptionRefresh = { task: { status: 'running' } };
 assert.match(context.refreshTest.refreshResultText({ ok: true, node_count: 14 }), /正在保存/);
 context.window.omniaSubscriptionRefresh.task.status = 'failed';
@@ -250,6 +250,56 @@ savePromise.then(() => {
 			assert.equal(currentStatus.ok, false, 'Status should be marked error on poll timeout');
 			assert.match(currentStatus.msg, /轮询超时/, 'Message should indicate polling timeout');
 			console.log('subscription waitRefresh timeout OK');
+
+			// 8. Profile DNS & Dedicated DNS mode tests
+			const extractedDns = context.refreshTest.extractProfileDnsServers(JSON.stringify({
+				dns: {
+					servers: [
+						{ tag: 'Ali-DNS', type: 'https', server: '223.5.5.5' },
+						{ tag: 'crush-cloud-dns', type: 'https', server: 'doh.crush.example' },
+						{ type: 'udp', server: '1.1.1.1' }
+					]
+				}
+			}));
+			assert.equal(extractedDns.length, 2, 'Should extract only servers with non-empty tag');
+			assert.equal(extractedDns[1].tag, 'crush-cloud-dns');
+
+			const profBadge = context.refreshTest.formatSourceDnsBadge({ enabled: true, mode: 'profile', tag: 'crush-cloud-dns' });
+			assert.ok(profBadge != null, 'Profile DNS badge should render');
+			assert.match(profBadge.children, /模板 DNS: crush-cloud-dns/);
+
+			const dedBadge = context.refreshTest.formatSourceDnsBadge({ enabled: true, mode: 'dedicated', server: '1.1.1.1' });
+			assert.ok(dedBadge != null, 'Dedicated DNS badge should render');
+			assert.match(dedBadge.children, /自建 DNS: 1\.1\.1\.1/);
+
+			assert.equal(context.refreshTest.formatSourceDnsBadge({ enabled: false, mode: 'profile', tag: 'Ali-DNS' }), null);
+
+			mockElements['omnia-editor-dns-mode'] = { value: 'none' };
+			assert.equal(context.refreshTest.collectEditorDns(), null);
+
+			mockElements['omnia-editor-dns-mode'] = { value: 'profile' };
+			mockElements['omnia-editor-dns-profile-tag'] = { value: 'crush-cloud-dns' };
+			const collectedProfile = context.refreshTest.collectEditorDns();
+			assert.equal(collectedProfile.enabled, true);
+			assert.equal(collectedProfile.mode, 'profile');
+			assert.equal(collectedProfile.tag, 'crush-cloud-dns');
+
+			mockElements['omnia-editor-dns-mode'] = { value: 'dedicated' };
+			mockElements['omnia-editor-dns-type'] = { value: 'https' };
+			mockElements['omnia-editor-dns-server'] = { value: '8.8.8.8' };
+			mockElements['omnia-editor-dns-tag'] = { value: 'my-dns' };
+			mockElements['omnia-editor-dns-port'] = { value: '' };
+			mockElements['omnia-editor-dns-path'] = { value: '' };
+			mockElements['omnia-editor-dns-detour'] = { value: '' };
+			mockElements['omnia-editor-dns-resolver'] = { value: '' };
+			mockElements['omnia-editor-dns-strategy'] = { value: '' };
+			const collectedDed = context.refreshTest.collectEditorDns();
+			assert.equal(collectedDed.enabled, true);
+			assert.equal(collectedDed.mode, 'dedicated');
+			assert.equal(collectedDed.server, '8.8.8.8');
+			assert.equal(collectedDed.tag, 'my-dns');
+			mockElements['omnia-editor-dns-mode'] = { value: 'none' };
+			console.log('subscription DNS mode tests OK');
 		});
 	});
 }).catch(e => {

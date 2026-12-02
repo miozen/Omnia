@@ -2,7 +2,7 @@
 
 ## Last Updated
 
-2026-11-22T12:05+08:00
+2026-12-02T10:39+08:00
 
 ## Repository State
 
@@ -13,9 +13,14 @@
 
 ## Development State
 
-- **Current Phase:** Post-v0.1.0 Stabilization — Field Fixes & Health Semantics Hardening
-- **Current Task:** YouTube Latency Test Endpoint Fix & P1 Health Semantics Hardening
+- **Current Phase:** Post-v0.1.0 Stabilization — Subscription DNS Profile Selection & Dedicated DNS Coexistence
+- **Current Task:** Subscription Source DNS Dual-Mode Support (`profile` existing DNS vs `dedicated` custom DNS)
 - **Last Completed:**
+  1. Subscription Source DNS Dual-Mode Support (`subscription_policy_schema.uc`, `generator_dns.uc`, `subscriptions.js`):
+     - Schema (`subscription_policy_schema.uc`): Extended `normalize_source_dns` with `mode` (`"profile"` / `"existing"` vs `"dedicated"` / `"custom"`, defaulting to `"dedicated"` for backward compatibility). `mode == "profile"` requires non-empty `tag` without requiring `server` or `type`.
+     - Generator (`generator_dns.uc`): Updated `apply_source_dedicated_dns` to resolve `mode == "profile"` by verifying `tag` exists in `profile.dns.servers` and binding `node.domain_resolver = tag` without duplicating server entries.
+     - LuCI UI (`subscriptions.js`): Loaded `profile_get` in `view.load()` via `extractProfileDnsServers`; replaced single checkbox with 3-state `#omnia-editor-dns-mode` (`none`, `profile`, `dedicated`), added `#omnia-editor-dns-profile-tag` selector (preserving missing-tag warning), added `#omnia-profile-dns-tags` datalist on `domain_resolver`, and updated `formatSourceDnsBadge` / `collectEditorDns` / save validation.
+     - Tests: Added `mode: "profile"` and mixed-mode assertions to `tests/generator-dedicated-dns.uc`, and added `extractProfileDnsServers` / `formatSourceDnsBadge` / `collectEditorDns` assertions to `tests/subscription-ui.cjs`.
   1. Overview YouTube Latency Test Endpoint Fix (`overview.js`):
      - Corrected target URL from non-existent 404 path `https://www.youtube.com/s/desktop/favicon.ico` to official root favicon `https://www.youtube.com/favicon.ico`.
      - Resolves issue where YouTube latency testing permanently displayed `超时/阻断` even when proxy nodes and routing functioned normally.
@@ -63,20 +68,8 @@
 
 ## Validation Performed
 
-- `bash tests/run-all-convert-tests.sh` (Docker OpenWrt rootfs): PASS (15 suites & module syntax checks passed 100%)
-- `find luci-app-omnia/htdocs -type f -name "*.js" -exec node --check {} +`: PASS (Syntax check passed)
-- `node tests/subscription-ui.cjs`: PASS
-- `node tests/selectors-ui.cjs`: PASS
-- `node tests/overview-ui.cjs`: PASS
-- `node tests/profile-ui.cjs`: PASS
-- `node tests/diagnostics-ui.cjs`: PASS
-- `node tests/panel-behavior.cjs`: PASS
-- `docker run ... tests/control-encoding.uc`: PASS
-- `docker run ... tests/grpc-proto.uc`: PASS
-- `python3 tests/validate-profile-schema.py`: PASS
-- `bash tests/release-version.sh`: PASS
-- `python3 tests/release-workflow.py`: PASS
-- `git diff --check`: PASS (Clean whitespace)
+- `wsl bash -c "sed 's/\r$//' tests/ci-static.sh | bash"`: PASS (All JS syntax checks, `subscription-ui.cjs`, `selectors-ui.cjs`, `profile-ui.cjs`, `diagnostics-ui.cjs`, `overview-ui.cjs`, `panel-behavior.cjs`, `release-version.sh`, `release-workflow.py`, and static checks passed)
+- `wsl docker run --rm -v /home/mio/projects/Omnia:/work openwrt/rootfs:latest ucode -L /work/luci-app-omnia/root/usr/share/ucode /work/tests/generator-dedicated-dns.uc`: PASS (`Milestone 3 declarative DNS tests passed`)
 
 ## Exact Next Action
 

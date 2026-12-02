@@ -168,4 +168,82 @@ try {
 }
 assert(ghost_caught == true, "validate_references must catch non-existent DNS server bootstrap domain_resolver");
 
+// -----------------------------------------------------------------------------
+// 4. Existing Profile DNS Mode (mode: "profile")
+// -----------------------------------------------------------------------------
+let norm_profile_dns = normalize_source_dns({
+	enabled: true,
+	mode: "profile",
+	tag: "crush-cloud-dns"
+});
+assert(norm_profile_dns.enabled == true, "Profile DNS enabled mismatch");
+assert(norm_profile_dns.mode == "profile", "Profile DNS mode mismatch");
+assert(norm_profile_dns.tag == "crush-cloud-dns", "Profile DNS tag mismatch");
+assert(norm_profile_dns.server == null, "Profile DNS must not require server");
+
+let empty_tag_caught = false;
+try {
+	normalize_source_dns({ enabled: true, mode: "profile", tag: "" });
+} catch (e) {
+	empty_tag_caught = true;
+}
+assert(empty_tag_caught == true, "normalize_source_dns must reject empty tag in profile mode");
+
+let profile_existing = {
+	dns: {
+		servers: [
+			{ tag: "Ali-DNS", type: "https", server: "223.5.5.5" },
+			{ tag: "crush-cloud-dns", type: "https", server: "doh.crush.example", domain_resolver: "Ali-DNS" }
+		]
+	},
+	outbounds: [
+		{ type: "direct", tag: "🎯 全球直连" }
+	]
+};
+
+let subs_mixed = {
+	sources: [
+		{
+			id: "s1",
+			name: "Crush Airport (Existing Profile DNS)",
+			enabled: true,
+			dns: { enabled: true, mode: "profile", tag: "crush-cloud-dns" }
+		},
+		{
+			id: "s2",
+			name: "Custom Airport (Dedicated DNS)",
+			enabled: true,
+			dns: { enabled: true, mode: "dedicated", type: "https", server: "1.1.1.1" }
+		}
+	]
+};
+
+let nodes_mixed = [
+	{ type: "vless", tag: "Crush-1", server: "a.crush.com", server_port: 443, x_omnia_source_id: "s1" },
+	{ type: "ss", tag: "Custom-1", server: "a.custom.com", server_port: 8388, x_omnia_source_id: "s2" }
+];
+
+let res_mixed = apply_source_dedicated_dns(profile_existing, subs_mixed, nodes_mixed);
+assert(res_mixed.generated_dns_servers == 1, "Only dedicated DNS should be injected, got: " + res_mixed.generated_dns_servers);
+assert(res_mixed.assigned_nodes == 2, "Both profile and dedicated DNS nodes should be assigned, got: " + res_mixed.assigned_nodes);
+assert(length(profile_existing.dns.servers) == 3, "profile.dns.servers should have 2 existing + 1 dedicated");
+assert(nodes_mixed[0].domain_resolver == "crush-cloud-dns", "Profile DNS node should bind to crush-cloud-dns");
+assert(nodes_mixed[1].domain_resolver == "dns-src-s2", "Dedicated DNS node should bind to dns-src-s2");
+
+for (let n in nodes_mixed)
+	push(profile_existing.outbounds, n);
+validate_references(profile_existing);
+
+let missing_profile_dns_caught = false;
+try {
+	apply_source_dedicated_dns(
+		{ dns: { servers: [{ tag: "Ali-DNS", type: "https", server: "223.5.5.5" }] } },
+		{ sources: [{ id: "s1", name: "Missing", enabled: true, dns: { enabled: true, mode: "profile", tag: "no-such-dns" } }] },
+		[]
+	);
+} catch (e) {
+	missing_profile_dns_caught = true;
+}
+assert(missing_profile_dns_caught == true, "apply_source_dedicated_dns must reject missing profile DNS tag");
+
 print("Milestone 3 declarative DNS tests passed\n");

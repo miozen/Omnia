@@ -96,6 +96,18 @@ function apply_source_dedicated_dns(profile, subscriptions, nodes) {
 				continue;
 			if (type(source.dns) != "object" || source.dns == null || source.dns.enabled != true)
 				continue;
+
+			let mode = type(source.dns.mode) == "string" ? lc(source.dns.mode) : "dedicated";
+			if (mode == "profile" || mode == "existing") {
+				let ref_tag = type(source.dns.tag) == "string" ? source.dns.tag : "";
+				if (ref_tag == "")
+					die("Profile DNS tag is empty for source: " + (source.name || source.id));
+				if (!existing_dns_tags[ref_tag])
+					die("Referenced profile DNS server not found: " + ref_tag);
+				source_dns_tag_map[source.id] = ref_tag;
+				continue;
+			}
+
 			if (type(source.dns.server) != "string" || source.dns.server == "")
 				continue;
 

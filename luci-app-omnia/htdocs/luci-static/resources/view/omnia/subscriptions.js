@@ -152,6 +152,44 @@ const callSubscriptionSourcePreview = rpc.declare({
 	expect: { '': {} }
 });
 
+const callProfileGet = rpc.declare({
+	object: 'omnia',
+	method: 'profile_get',
+	expect: { '': {} }
+});
+
+function extractProfileDnsServers(profileContent) {
+	try {
+		let parsed = JSON.parse(profileContent || '{}');
+		let servers = parsed && parsed.dns && Array.isArray(parsed.dns.servers) ? parsed.dns.servers : [];
+		return servers.filter(function(s) {
+			return s && typeof s === 'object' && typeof s.tag === 'string' && s.tag.trim() !== '';
+		}).map(function(s) {
+			return {
+				tag: s.tag.trim(),
+				type: typeof s.type === 'string' ? s.type : '',
+				server: typeof s.server === 'string' ? s.server : ''
+			};
+		});
+	} catch (e) {
+		return [];
+	}
+}
+
+function getProfileDnsServers() {
+	return Array.isArray(window.omniaProfileDnsServers) ? window.omniaProfileDnsServers : [];
+}
+
+function formatSourceDnsBadge(dns) {
+	if (!dns || typeof dns !== 'object' || dns.enabled === false)
+		return null;
+	if ((dns.mode === 'profile' || dns.mode === 'existing') && dns.tag)
+		return E('span', { 'style': 'color: #0284c7;' }, '🌐 ' + _('模板 DNS: ') + dns.tag);
+	if (dns.server)
+		return E('span', { 'style': 'color: #059669;' }, '🌐 ' + _('自建 DNS: ') + dns.server);
+	return null;
+}
+
 const DEFAULT_REGION_KEYWORDS = {
 	HK: [ 'HK', 'Hong Kong', 'HongKong', '香港' ],
 	TW: [ 'TW', 'Taiwan', '台湾', '台灣' ],
@@ -779,10 +817,15 @@ function sourceMatrix(policy, summary) {
 							E('div', { 'style': 'font-size: 12px; color: #667; overflow-wrap: anywhere;' }, [
 								source.type === 'local' ? E('span', { 'style': 'background: #3b82f6; color: #fff; padding: 1px 5px; border-radius: 4px;' }, _('本地节点')) : E('span', {}, shortUrl(source.url))
 							]),
-							(source.dns && source.dns.server || (source.operators && source.operators.length)) ? E('div', { 'style': 'font-size: 11px; margin-top: 2px; display: flex; gap: .5rem; flex-wrap: wrap;' }, [
-								source.dns && source.dns.server ? E('span', { 'style': 'color: #059669;' }, '🌐 DNS: ' + source.dns.server) : '',
-								source.operators && source.operators.length ? E('span', { 'style': 'color: #d97706;' }, '⚙️ ' + source.operators.length + _(' 操作符')) : ''
-							]) : '',
+							(function() {
+								let dnsBadge = formatSourceDnsBadge(source.dns);
+								let hasOps = source.operators && source.operators.length;
+								if (!dnsBadge && !hasOps) return '';
+								return E('div', { 'style': 'font-size: 11px; margin-top: 2px; display: flex; gap: .5rem; flex-wrap: wrap;' }, [
+									dnsBadge || '',
+									hasOps ? E('span', { 'style': 'color: #d97706;' }, '⚙️ ' + source.operators.length + _(' 操作符')) : ''
+								]);
+							})(),
 							(formatTrafficBadge(source.userinfo || item.userinfo) || ''),
 							refresh ? E('div', { 'style': 'font-size: 12px; color: %s; overflow-wrap: anywhere; margin-top: .25rem;'.format(refresh.ok || refresh.status === 'running' ? '#2563eb' : '#991b1b') }, refreshResultText(refresh)) : E('div')
 						]),
@@ -1463,6 +1506,9 @@ function sourceEditor(policy, index) {
 	let keys = regionKeys(policy);
 	let isLocal = (source.type === 'local');
 	let dnsConfig = (source.dns && typeof source.dns === 'object') ? JSON.parse(JSON.stringify(source.dns)) : {};
+	let dnsEnabled = !!(dnsConfig && dnsConfig.enabled);
+	let dnsMode = !dnsEnabled ? 'none' : ((dnsConfig.mode === 'profile' || dnsConfig.mode === 'existing') ? 'profile' : 'dedicated');
+	let profileDnsServers = getProfileDnsServers();
 	let activeOps = Array.isArray(source.operators) ? JSON.parse(JSON.stringify(source.operators)) : [];
 	window.omniaActiveEditorOps = activeOps;
 
@@ -1547,14 +1593,18 @@ function sourceEditor(policy, index) {
 		if (localBox) localBox.style.display = isLoc ? 'block' : 'none';
 	}
 
-	function onDnsToggle(ev) {
+	function onDnsModeChange(ev) {
+		let mode = ev && ev.target ? ev.target.value : 'none';
+		let profileBox = document.getElementById('omnia-editor-dns-profile-box');
 		let box = document.getElementById('omnia-editor-dns-fields');
 		let jsonBox = document.getElementById('omnia-editor-dns-json-box');
 		let modeBtn = document.getElementById('omnia-editor-dns-mode-btn');
-		let show = ev.target.checked;
-		if (box) box.style.display = (show && (!jsonBox || jsonBox.style.display === 'none')) ? 'block' : 'none';
-		if (modeBtn) modeBtn.style.display = show ? 'inline-block' : 'none';
-		if (!show && jsonBox) jsonBox.style.display = 'none';
+		let isDedicated = (mode === 'dedicated');
+		let isProfile = (mode === 'profile');
+		if (profileBox) profileBox.style.display = isProfile ? 'block' : 'none';
+		if (box) box.style.display = (isDedicated && (!jsonBox || jsonBox.style.display === 'none')) ? 'block' : 'none';
+		if (modeBtn) modeBtn.style.display = isDedicated ? 'inline-block' : 'none';
+		if (!isDedicated && jsonBox) jsonBox.style.display = 'none';
 	}
 
 	function toggleDnsMode(ev) {
@@ -1895,22 +1945,42 @@ function sourceEditor(policy, index) {
 				]);
 			}))),
 			E('div', { 'style': 'margin-top: .75rem; border: 1px solid #e2e8f0; border-radius: 8px; padding: .65rem; background: #f8fafc;' }, [
-				E('div', { 'style': 'display: flex; align-items: center; justify-content: space-between; margin-bottom: .5rem;' }, [
-					E('strong', {}, _('机场自建 DNS 设置 (同步写入 sing-box 配置文件)')),
+				E('div', { 'style': 'display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem;' }, [
+					E('strong', {}, _('节点域名解析 DNS (写入 sing-box 配置)')),
 					E('div', { 'style': 'display: flex; align-items: center; gap: .5rem;' }, [
 						E('button', {
 							'id': 'omnia-editor-dns-mode-btn',
 							'class': omniaMotion.buttonClass('btn cbi-button'),
-							'style': 'font-size: 11px; padding: 2px 6px;' + (dnsConfig.enabled ? '' : ' display: none;'),
+							'style': 'font-size: 11px; padding: 2px 6px;' + (dnsMode === 'dedicated' ? '' : ' display: none;'),
 							'click': toggleDnsMode
 						}, _('高级 JSON 模式')),
-						E('label', { 'style': 'display: inline-flex; align-items: center; gap: .35rem;' }, [
-							omniaUi.checkboxInput({ 'id': 'omnia-editor-dns-enabled', 'checked': dnsConfig.enabled ? 'checked' : null, 'change': onDnsToggle }),
-							E('span', {}, _('启用自建 DNS'))
+						E('select', { 'id': 'omnia-editor-dns-mode', 'class': 'cbi-input-select', 'style': 'min-width: 170px;', 'change': onDnsModeChange }, [
+							E('option', { 'value': 'none', 'selected': dnsMode === 'none' ? 'selected' : null }, _('跟随全局默认')),
+							E('option', { 'value': 'profile', 'selected': dnsMode === 'profile' ? 'selected' : null }, _('选择模板已有 DNS')),
+							E('option', { 'value': 'dedicated', 'selected': dnsMode === 'dedicated' ? 'selected' : null }, _('设置专用自建 DNS'))
 						])
 					])
 				]),
-				E('div', { 'id': 'omnia-editor-dns-fields', 'style': dnsConfig.enabled ? 'display: block;' : 'display: none;' }, [
+				E('div', { 'id': 'omnia-editor-dns-profile-box', 'style': dnsMode === 'profile' ? 'display: block;' : 'display: none;' }, [
+					field(_('模板 DNS 标签 (Tag)'), (function() {
+						let selectedTag = (dnsMode === 'profile' && dnsConfig.tag) ? String(dnsConfig.tag) : '';
+						let hasSelectedInList = profileDnsServers.some(function(s) { return s.tag === selectedTag; });
+						let opts = [
+							E('option', { 'value': '' }, profileDnsServers.length ? _('-- 请选择模板中已定义的 DNS --') : _('当前模板暂无可用 DNS 服务器'))
+						];
+						if (selectedTag && !hasSelectedInList) {
+							opts.push(E('option', { 'value': selectedTag, 'selected': 'selected' }, selectedTag + ' (' + _('模板中不存在或已删除') + ')'));
+						}
+						profileDnsServers.forEach(function(s) {
+							let desc = [ s.type, s.server ].filter(Boolean).join(': ');
+							let label = desc ? (s.tag + ' (' + desc + ')') : s.tag;
+							opts.push(E('option', { 'value': s.tag, 'selected': (selectedTag === s.tag) ? 'selected' : null }, label));
+						});
+						return E('select', { 'id': 'omnia-editor-dns-profile-tag', 'class': 'cbi-input-select', 'style': 'width: 100%;' }, opts);
+					})()),
+					E('div', { 'style': 'font-size: 11px; color: #64748b;' }, _('直接引用当前 Profile 模板 dns.servers 中已有的服务器标签绑定到本订阅节点，不重复创建新 DNS。'))
+				]),
+				E('div', { 'id': 'omnia-editor-dns-fields', 'style': dnsMode === 'dedicated' ? 'display: block;' : 'display: none;' }, [
 					field(_('DNS 标签 (Tag)'), E('input', { 'id': 'omnia-editor-dns-tag', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': '例如：airport-dns (留空自动生成)', 'value': dnsConfig.tag || '' })),
 					field(_('协议类型 (Type)'), E('select', { 'id': 'omnia-editor-dns-type', 'class': 'cbi-input-select', 'style': 'width: 100%;' }, [
 						E('option', { 'value': 'https', 'selected': (!dnsConfig.type || dnsConfig.type === 'https') ? 'selected' : null }, 'DoH (https)'),
@@ -1924,7 +1994,12 @@ function sourceEditor(policy, index) {
 					field(_('服务端口 (Port)'), E('input', { 'id': 'omnia-editor-dns-port', 'type': 'number', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': '留空使用协议默认端口 (DoH: 443, DoT: 853, UDP: 53)', 'value': dnsConfig.server_port || '' })),
 					field(_('请求路径 (Path)'), E('input', { 'id': 'omnia-editor-dns-path', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': '/dns-query (仅 DoH/HTTP3 适用)', 'value': dnsConfig.path || '' })),
 					field(_('出站连接 (Detour)'), E('input', { 'id': 'omnia-editor-dns-detour', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': '留空为系统默认直连，亦可填写代理出站标签 (如 🗽 节点选择)', 'value': dnsConfig.detour || '' })),
-					field(_('前置解析器 (Domain Resolver)'), E('input', { 'id': 'omnia-editor-dns-resolver', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'placeholder': '当自建 DNS 为域名时，用于解析此 DNS 自身的前置 DNS tag', 'value': dnsConfig.domain_resolver || '' })),
+					field(_('前置解析器 (Domain Resolver)'), E('div', {}, [
+						E('input', { 'id': 'omnia-editor-dns-resolver', 'class': 'cbi-input-text', 'style': 'width: 100%;', 'list': 'omnia-profile-dns-tags', 'placeholder': '当自建 DNS 为域名时，用于解析此 DNS 自身的前置 DNS tag', 'value': dnsConfig.domain_resolver || '' }),
+						E('datalist', { 'id': 'omnia-profile-dns-tags' }, profileDnsServers.map(function(s) {
+							return E('option', { 'value': s.tag });
+						}))
+					])),
 					field(_('解析策略 (Strategy)'), E('select', { 'id': 'omnia-editor-dns-strategy', 'class': 'cbi-input-select', 'style': 'width: 100%;' }, [
 						E('option', { 'value': '', 'selected': !dnsConfig.strategy ? 'selected' : null }, _('默认 (跟随全局)')),
 						E('option', { 'value': 'prefer_ipv4', 'selected': dnsConfig.strategy === 'prefer_ipv4' ? 'selected' : null }, 'prefer_ipv4 (优先 IPv4)'),
@@ -2263,7 +2338,17 @@ function closeSourceEditor() {
 }
 
 function collectEditorDns() {
-	if (!checked('omnia-editor-dns-enabled')) return null;
+	let mode = getValue('omnia-editor-dns-mode') || 'none';
+	if (mode === 'none') return null;
+	if (mode === 'profile') {
+		let refTag = getValue('omnia-editor-dns-profile-tag').trim();
+		if (!refTag) return null;
+		return {
+			enabled: true,
+			mode: 'profile',
+			tag: refTag
+		};
+	}
 	let jsonBox = document.getElementById('omnia-editor-dns-json-box');
 	let isJson = jsonBox && jsonBox.style.display !== 'none';
 	if (isJson) {
@@ -2273,6 +2358,7 @@ function collectEditorDns() {
 			let parsed = JSON.parse(str);
 			if (parsed && typeof parsed === 'object') {
 				parsed.enabled = true;
+				if (!parsed.mode) parsed.mode = 'dedicated';
 				return parsed;
 			}
 		} catch (e) {
@@ -2284,6 +2370,7 @@ function collectEditorDns() {
 	let portVal = parseInt(getValue('omnia-editor-dns-port'), 10);
 	let dnsObj = {
 		enabled: true,
+		mode: 'dedicated',
 		type: getValue('omnia-editor-dns-type') || 'https',
 		server: server
 	};
@@ -2721,7 +2808,21 @@ function previewEditorSource() {
 	let policy = collectPolicyFromPage();
 	let sType = getValue('omnia-editor-type') || 'remote';
 	let ops = collectEditorOperators();
+	let dnsModeSel = getValue('omnia-editor-dns-mode') || 'none';
 	let dnsConfig = collectEditorDns();
+
+	if (dnsModeSel === 'profile' && !dnsConfig) {
+		setStatus(_('请选择一个模板已有 DNS，或切换为跟随全局默认。'), false);
+		let tagSel = document.getElementById('omnia-editor-dns-profile-tag');
+		if (tagSel && typeof tagSel.focus === 'function') tagSel.focus();
+		return;
+	}
+	if (dnsModeSel === 'dedicated' && !dnsConfig) {
+		setStatus(_('请填写专用自建 DNS 服务器地址（或检查 JSON 格式）。'), false);
+		let srvInput = document.getElementById('omnia-editor-dns-server');
+		if (srvInput && typeof srvInput.focus === 'function') srvInput.focus();
+		return;
+	}
 	let name = getValue('omnia-editor-name').trim() || _('草稿源');
 	let regions = [];
 	let inputs = document.querySelectorAll ? document.querySelectorAll('.omnia-editor-region') : [];
@@ -2959,7 +3060,21 @@ function saveSourceEditor() {
 
 	let sType = getValue('omnia-editor-type') || 'remote';
 	let ops = collectEditorOperators();
+	let dnsModeSel = getValue('omnia-editor-dns-mode') || 'none';
 	let dnsConfig = collectEditorDns();
+
+	if (dnsModeSel === 'profile' && !dnsConfig) {
+		setStatus(_('请选择一个模板已有 DNS，或切换为跟随全局默认。'), false);
+		let tagSel = document.getElementById('omnia-editor-dns-profile-tag');
+		if (tagSel && typeof tagSel.focus === 'function') tagSel.focus();
+		return;
+	}
+	if (dnsModeSel === 'dedicated' && !dnsConfig) {
+		setStatus(_('请填写专用自建 DNS 服务器地址（或检查 JSON 格式）。'), false);
+		let srvInput = document.getElementById('omnia-editor-dns-server');
+		if (srvInput && typeof srvInput.focus === 'function') srvInput.focus();
+		return;
+	}
 
 	let name = getValue('omnia-editor-name').trim();
 	if (!name) {
@@ -3123,6 +3238,9 @@ return view.extend({
 			}),
 			callSubscriptionsRefreshStatus().catch(function(e) {
 				return { ok: false, message: _('订阅刷新状态加载失败'), detail: e.message || String(e) };
+			}),
+			callProfileGet().catch(function() {
+				return { ok: false };
 			})
 		]);
 	},
@@ -3131,6 +3249,8 @@ return view.extend({
 		let content = data && data[0] && data[0].ok && data[0].data ? data[0].data.content : '{}';
 		let summary = data && data[1] && data[1].ok && data[1].data ? data[1].data : {};
 		let refreshData = data && data[2] && data[2].ok && data[2].data ? data[2].data : {};
+		let profileContent = data && data[3] && data[3].ok && data[3].data ? data[3].data.content : '{}';
+		window.omniaProfileDnsServers = extractProfileDnsServers(profileContent);
 		let refreshTask = refreshData.task || {};
 		let refreshMeta = refreshTask.meta && typeof refreshTask.meta === 'object' ? refreshTask.meta : {};
 		if (!refreshStatusDone(refreshTask.status) && refreshMeta.run_id) {
